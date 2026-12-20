@@ -1,0 +1,18 @@
+# Compiled binaries & build outputs
+cpp/fastkv-cpp
+go/fastkv-go
+rust/target/
+bench/bin/
+
+# Runtime shard data & logs
+**/data/
+*.log
+*.o
+*.out
+
+# Generated per-VPS benchmark report
+BENCHMARK_REPORT.md
+
+# OS / editor noise
+.DS_Store
+*.swp
