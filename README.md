@@ -6,21 +6,28 @@ Uses all CPU cores. Keeps values on SSD. Beats Redis on speed, latency, and RAM.
 
 ---
 
-## FastKV vs Redis (At a Glance)
+## Redis vs Go vs Rust vs C++20 (At a Glance)
 
-*5M users (`2.0 GB` data) on a `4`-core, `7.8 GiB` RAM VPS.*
+*Same architecture across Go, Rust, and C++20. Tested with 5M users (`2.0 GB` data) on a `4`-core, `7.8 GiB` RAM VPS.*
 
-| Metric | Redis `6.0.16` | **FastKV (Best)** | Difference |
-|---|---:|---:|---:|
-| **Peak Reads** (`P=32`) | `173.7k` ops/s | **`923.8k` ops/s** *(C++)* | **5.3× faster** |
-| **Peak Writes** (`P=32`) | `238.1k` ops/s | **`871.7k` ops/s** *(Go)* | **3.7× faster** |
-| **Seed `5M` Keys** | `31.7s` | **`7.4s`** *(Go)* | **4.3× faster** |
-| **1,000 Concurrent Clients** | `27.7k` ops/s (`116 ms` p99) | **`84.1k` ops/s (`44 ms` p99)** *(C++)* | **3.0× faster** |
-| **Zipf 80/20** (`P=16`) | `162.5k` ops/s | **`580.3k` ops/s** *(Rust)* | **3.6× faster** |
-| **Large `16 KB` Reads** | `15.0k` ops/s | **`67.1k` ops/s** *(C++)* | **4.5× faster** |
-| **Heap RAM (`5M` Keys)** | `2,428 MB` | **`191.5 MB`** *(C++)* | **12.7× less RAM** |
+| Metric | Redis `6.0.16` | **Go** | **Rust** | **C++20** |
+|---|---:|---:|---:|---:|
+| **Peak Reads** (`P=32`) | `173.7k` | `778.4k` | `426.3k` | **`923.8k`** |
+| **Peak Writes** (`P=32`) | `238.1k` | **`871.7k`** | `543.2k` | `609.2k` |
+| **Seed `5M` Keys** | `31.7s` | **`7.4s`** | `9.0s` | `7.7s` |
+| **Zipf 80/20** (`P=16`) | `162.5k` | `521.6k` | **`580.3k`** | `532.7k` |
+| **1,000 Clients** (`P=1`) | `27.7k` (`116 ms`) | `63.7k` (`57 ms`) | `53.9k` (`109 ms`) | **`84.1k` (`44 ms`)** |
+| **2,000 Clients** (`P=1`) | `30.7k` (`125 ms`) | `46.0k` (`85 ms`) | **`65.0k` (`85 ms`)** | `54.0k` (`187 ms`) |
+| **16 KB Reads** (`c=100`) | `15.0k` | `29.0k` | `35.3k` | **`67.1k`** |
+| **Heap RAM (`5M` Keys)** | `2,428 MB` | `404.6 MB` | `202.9 MB` | **`191.5 MB`** |
+| **Heap RAM (`10M` Keys)** | `~4.85 GB`* | `377.1 MB` | `298.2 MB` | **`297.0 MB`** |
+| **Binary Size** | — | `3.2 MB` | `441 KB` | **`38 KB`** |
 
-**10M keys (`3.4 GB` disk):** FastKV runs in **`297 MB` RAM** (`~31 B/key`). Redis would need `~4.85 GB` and risk OOM.
+*\*Estimated on Redis; risks OOM on `7.8 GiB` RAM / `0 B` swap.*
+
+- **C++20:** Fastest overall, lowest RAM, tiniest binary (`38 KB`).
+- **Rust:** Best at extreme connections (`2,000` clients) and pipelined Zipf (`P=16`), near-C++ RAM, memory-safe.
+- **Go:** Fastest writes (`P=32`) and `5M` seed, easiest to write, still **3–4.5× faster** than Redis.
 
 ---
 
