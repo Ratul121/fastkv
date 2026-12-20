@@ -1,14 +1,64 @@
-# FastKV — Architecture, Engineering Journey & Benchmark Report
+# FastKV
+
+**A fast, low-RAM, tiered key-value store built from scratch in C++20, Rust, and Go.**
+
+Uses all CPU cores. Keeps values on SSD. Beats Redis on speed, latency, and RAM.
+
+---
+
+## FastKV vs Redis (At a Glance)
+
+*5M users (`2.0 GB` data) on a `4`-core, `7.8 GiB` RAM VPS.*
+
+| Metric | Redis `6.0.16` | **FastKV (Best)** | Difference |
+|---|---:|---:|---:|
+| **Peak Reads** (`P=32`) | `173.7k` ops/s | **`923.8k` ops/s** *(C++)* | **5.3× faster** |
+| **Peak Writes** (`P=32`) | `238.1k` ops/s | **`871.7k` ops/s** *(Go)* | **3.7× faster** |
+| **Seed `5M` Keys** | `31.7s` | **`7.4s`** *(Go)* | **4.3× faster** |
+| **1,000 Concurrent Clients** | `27.7k` ops/s (`116 ms` p99) | **`84.1k` ops/s (`44 ms` p99)** *(C++)* | **3.0× faster** |
+| **Zipf 80/20** (`P=16`) | `162.5k` ops/s | **`580.3k` ops/s** *(Rust)* | **3.6× faster** |
+| **Large `16 KB` Reads** | `15.0k` ops/s | **`67.1k` ops/s** *(C++)* | **4.5× faster** |
+| **Heap RAM (`5M` Keys)** | `2,428 MB` | **`191.5 MB`** *(C++)* | **12.7× less RAM** |
+
+**10M keys (`3.4 GB` disk):** FastKV runs in **`297 MB` RAM** (`~31 B/key`). Redis would need `~4.85 GB` and risk OOM.
+
+---
+
+## Quick Start
+
+```bash
+git clone https://github.com/Ratul121/fastkv.git
+cd fastkv
+./fastkv-bench.sh          # Interactive menu
+./fastkv-bench.sh --auto   # Install deps → build → full benchmark → report
+./fastkv-bench.sh --quick  # Fast ~30s test
+```
+
+The script auto-detects CPU/RAM/disk, installs missing tools (`g++`, `go`, `rustc`/`cargo`, `redis-server`, `python3`), runs an **isolated Redis** on port `6399` (never touching production Redis), builds all engines, prints a colorized report, and saves `BENCHMARK_REPORT.md`.
+
+### Repo Layout
+
+| Path | What's inside | Binary Size |
+|---|---|---:|
+| `fastkv-bench.sh` | [fastkv-bench.sh](fastkv-bench.sh) — CLI runner, installer, builder & report generator | — |
+| `cpp/` | [server.cpp](cpp/server.cpp) (`-std=c++20 -O3 -march=native`) | **`38 KB`** |
+| `rust/` | [src/main.rs](rust/src/main.rs) · [Cargo.toml](rust/Cargo.toml) (fat LTO, zero crates) | `441 KB` |
+| `go/` | [server/main.go](go/server/main.go) · [go.mod](go/go.mod) | `3.2 MB` |
+| `bench/` | [main.go](bench/main.go) · [go.mod](bench/go.mod) — unified benchmark client | — |
+
+---
+
+# Deep Dive
 
 > **Test Environment:** Ubuntu 22.04.5 LTS · `4` vCPU cores (`linux/amd64`, kernel `5.15`) · `7.8 GiB` RAM · `0 B` Swap · Virtual SSD (`~5–5.7k` random 4 KB IOPS)  
 > **Baseline:** Redis `6.0.16` (`jemalloc-5.2.1`, default `appendonly=no`, `maxmemory=0B`)  
-> **Languages Implemented (100% Architecture Parity):** C++20 (`g++ 11.4`), Rust (`1.100.1`), Go (`1.23.6`)
+> **Languages (100% Architecture Parity):** C++20 (`g++ 11.4`), Rust (`1.100.1`), Go (`1.23.6`)
 
 ---
 
 ## 1. What Is FastKV?
 
-**FastKV** is a lightweight, high-throughput, tiered key-value storage engine built from scratch in **C++20, Rust, and Go** to beat Redis on **three axes at once**:
+**FastKV** is a lightweight, high-throughput, tiered key-value storage engine built to beat Redis on **three axes at once**:
 
 1. **Multi-Core Throughput & Concurrency** — scales automatically across `1`, `4`, `8`, `16+` CPU cores instead of saturating a single command thread.
 2. **Storage Beyond RAM** — stores values in per-shard append-only SSD logs (`Bitcask`-style) while keeping only a compact **16-byte/slot pointer-free index** in heap RAM, allowing **10M+ keys** on a small VPS without hitting OOM.
@@ -44,34 +94,7 @@ flowchart TD
 
 ---
 
-## 3. Quick Start (Any Fresh Linux VPS)
-
-Clone the repository and run the standalone interactive benchmark CLI:
-
-```bash
-git clone <your-repo-url> fastkv
-cd fastkv
-./fastkv-bench.sh          # Interactive CLI menu
-# or run unattended:
-./fastkv-bench.sh --auto   # Auto-install deps → build → push VPS to its edge → report
-./fastkv-bench.sh --quick  # Fast ~30s smoke test across all engines
-```
-
-The script automatically detects CPU/RAM/disk, installs any missing toolchains (`g++`, `go`, `rustc`/`cargo`, `redis-server`, `python3`), starts an **isolated temporary Redis instance** on port `6399` (never touching production Redis), compiles all engines with native optimizations, runs the full edge + cold-SSD benchmark, prints a colorized report, and writes `BENCHMARK_REPORT.md`.
-
-### Repository Layout
-
-| Path | Contents | Binary Size |
-|---|---|---:|
-| `fastkv-bench.sh` | [fastkv-bench.sh](fastkv-bench.sh) — standalone interactive CLI, dependency installer, builder & report generator | — |
-| `cpp/` | [server.cpp](cpp/server.cpp) (`-std=c++20 -O3 -march=native`) | **`38 KB`** |
-| `rust/` | [src/main.rs](rust/src/main.rs) · [Cargo.toml](rust/Cargo.toml) (fat LTO, zero external crates) | `441 KB` |
-| `go/` | [server/main.go](go/server/main.go) · [go.mod](go/go.mod) | `3.2 MB` |
-| `bench/` | [main.go](bench/main.go) · [go.mod](bench/go.mod) — unified edge & cold-SSD benchmark driver | — |
-
----
-
-## 4. Engineering Evolution (v1 → v2 → v3)
+## 3. Engineering Evolution (v1 → v2 → v3)
 
 1. **Redis Discovery & Failure-Point Stress Test:**
    - Baseline `redis-benchmark` (`64 B`, `50` clients): `30.9k` `SET` (`P=1`), `38.8k` `GET` (`P=1`), `316.6k` `GET` (`P=16`).
@@ -88,7 +111,7 @@ The script automatically detects CPU/RAM/disk, installs any missing toolchains (
 
 ---
 
-## 5. Benchmark Results
+## 4. Full Benchmark Results
 
 ### A. 4-Round Median Showdown (`1,000,000` Users + `500,000` Posts, `616 MB` Disk)
 *Identical neutral client · Op mix: 35% profile `GET`, 25% post `GET`, 15% new post `SET`, 15% like `INCR`, 10% view `INCR`.*
@@ -140,7 +163,7 @@ The script automatically detects CPU/RAM/disk, installs any missing toolchains (
 
 ---
 
-## 6. Key Takeaways, Caveats & Next Steps
+## 5. Key Takeaways, Caveats & Next Steps
 
 ### Language Verdict
 - **C++20 (`fastkv-cpp`) — Overall Champion:** Lowest heap (`76 MB` @ 1.5M, `191.5 MB` @ 5M, `297 MB` @ 10M), tiniest binary (`38 KB`), fastest peak reads (`923.8k` ops/s), fastest `1,000`-conn storm (`84.1k` ops/s), fastest viral `INCR` (`89.2k` ops/s), fastest `16 KB` streaming (`1.05 GB/s`), and fastest across all 3 cold-SSD 10M tests.
